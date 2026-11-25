@@ -1,11 +1,13 @@
 import asyncio
+from uuid import uuid4
 
 import httpx
 from fastapi.testclient import TestClient
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 
 from app.main import app
-from app.services.auth import auth_request
+from app.config import Settings
+from app.services.auth import auth_request, set_auth_cookies
 
 client = TestClient(app)
 
@@ -15,6 +17,18 @@ def test_health_check() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_settings_reads_render_environment_variable_names(monkeypatch) -> None:
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "render-anon-key")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "render-service-key")
+    settings = Settings(_env_file=None)
+
+    assert settings.require_supabase_auth() == ("https://example.supabase.co", "render-anon-key")
+    assert settings.require_supabase_admin() == (
+        "https://example.supabase.co", "render-anon-key", "render-service-key"
+    )
 
 
 def test_csrf_endpoint_sets_cookie_and_returns_token() -> None:
@@ -30,6 +44,31 @@ def test_unsafe_api_request_requires_csrf_token() -> None:
 
     assert response.status_code == 403
     assert response.json()["code"] == "CSRF_INVALID"
+
+
+def test_csrf_rejection_keeps_cors_headers() -> None:
+    origin = "http://localhost:5173"
+    response = client.post("/api/auth/register", headers={"Origin": origin}, json={})
+
+    assert response.status_code == 403
+    assert response.headers["access-control-allow-origin"] == origin
+    assert response.headers["access-control-allow-credentials"] == "true"
+
+
+def test_cors_preflight_allows_the_csrf_header() -> None:
+    origin = "https://campus-study-hub-eta.vercel.app"
+    response = client.options(
+        "/api/auth/login",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-xsrf-token",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
+    assert "X-XSRF-TOKEN" in response.headers["access-control-allow-headers"]
 
 
 def test_validation_errors_identify_fields_without_echoing_values() -> None:
@@ -72,6 +111,86 @@ def test_login_explains_unconfirmed_email(monkeypatch) -> None:
     assert response.status_code == 403
     assert response.json()["code"] == "EMAIL_NOT_CONFIRMED"
     assert "Confirm your email" in response.json()["detail"]
+
+
+def test_login_grants_session_without_email_otp(monkeypatch) -> None:
+    async def authenticate(*args, **kwargs):
+        return {
+            "access_token": "test-access-token",
+            "refresh_token": "test-refresh-token",
+            "user": {"id": "test-user-id"},
+        }, 200
+
+    def profile(user_id):
+        return {
+            "id": user_id,
+            "fullName": "Test Student",
+            "email": "student@example.com",
+            "studentId": "test-123",
+            "department": "Computer Science",
+            "departmentId": "department-id",
+            "academicLevel": "Year 1",
+            "role": "STUDENT",
+            "accountStatus": "ACTIVE",
+        }
+
+    monkeypatch.setattr("app.routers.auth.auth_request", authenticate)
+    monkeypatch.setattr("app.routers.auth.get_profile", profile)
+    token = client.get("/api/auth/csrf").json()["token"]
+    response = client.post(
+        "/api/auth/login",
+        headers={"X-XSRF-TOKEN": token},
+        json={"identifier": "student@example.com", "password": "valid-password"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "test-user-id"
+    assert "verificationRequired" not in response.json()
+    assert response.cookies.get("studyhub_access") == "test-access-token"
+    assert response.cookies.get("studyhub_refresh") == "test-refresh-token"
+
+
+def test_login_rate_limit_blocks_sixth_invalid_attempt(monkeypatch) -> None:
+    async def reject_invalid_credentials(*args, **kwargs):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email/student ID or password.",
+            headers={"X-Error-Code": "invalid_credentials"},
+        )
+
+    monkeypatch.setattr("app.routers.auth.auth_request", reject_invalid_credentials)
+    identifier = f"{uuid4().hex}@example.com"
+    csrf_token = client.get("/api/auth/csrf").json()["token"]
+
+    for _ in range(5):
+        response = client.post(
+            "/api/auth/login",
+            headers={"X-XSRF-TOKEN": csrf_token},
+            json={"identifier": identifier, "password": "wrong-password"},
+        )
+        assert response.status_code == 401
+
+    response = client.post(
+        "/api/auth/login",
+        headers={"X-XSRF-TOKEN": csrf_token},
+        json={"identifier": identifier, "password": "wrong-password"},
+    )
+    assert response.status_code == 429
+    assert response.json()["code"] == "LOGIN_RATE_LIMITED"
+
+
+def test_session_cookies_default_to_secure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.services.auth.get_settings",
+        lambda: Settings(_env_file=None, session_cookie_secure=True),
+    )
+    response = Response()
+
+    set_auth_cookies(response, "access-token", "refresh-token")
+
+    cookie_headers = response.headers.getlist("set-cookie")
+    assert len(cookie_headers) == 2
+    assert all("secure" in cookie.lower() for cookie in cookie_headers)
 
 
 def test_registration_explains_missing_database_profile(monkeypatch) -> None:

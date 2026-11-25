@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
@@ -15,6 +15,25 @@ app = FastAPI(
     description="Backend API for the UniMak Campus Study Hub React application.",
     version="0.1.0",
 )
+
+
+@app.middleware("http")
+async def protect_unsafe_requests(request: Request, call_next):
+    """Require a same-browser CSRF token for state-changing API calls.
+
+    This middleware is registered before CORS so CORS is the outer layer and
+    adds its headers even when this check returns a 403 response.
+    """
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path.startswith("/api/"):
+        cookie_token = request.cookies.get("csrf_token")
+        header_token = request.headers.get("X-XSRF-TOKEN")
+        if not cookie_token or not header_token or cookie_token != header_token:
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "CSRF token is missing or invalid.", "code": "CSRF_INVALID"},
+            )
+    return await call_next(request)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -57,16 +76,4 @@ async def validation_error_handler(request, error: RequestValidationError):
         status_code=422,
         content={"detail": jsonable_encoder(details), "code": "VALIDATION_ERROR"},
     )
-
-
-@app.middleware("http")
-async def protect_unsafe_requests(request, call_next):
-    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path.startswith("/api/"):
-        cookie_token = request.cookies.get("csrf_token")
-        header_token = request.headers.get("X-XSRF-TOKEN")
-        if not cookie_token or not header_token or cookie_token != header_token:
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "CSRF token is missing or invalid.", "code": "CSRF_INVALID"},
-            )
-    return await call_next(request)
+# End of module.

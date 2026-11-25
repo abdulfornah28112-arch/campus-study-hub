@@ -1,8 +1,11 @@
 from functools import lru_cache
+import logging
 
 from supabase import Client, create_client
 
 from app.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 @lru_cache
@@ -14,4 +17,11 @@ def get_supabase_admin() -> Client:
         from fastapi import HTTPException
 
         raise HTTPException(status_code=503, detail=str(error)) from error
-    return create_client(url, service_key)
+    try:
+        return create_client(url, service_key)
+    except Exception as error:
+        # Do not include URLs or keys in logs; Render logs should still identify initialization failures.
+        logger.exception("Supabase administrator client initialization failed.")
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=503, detail="Could not initialize the Supabase database client.") from error
