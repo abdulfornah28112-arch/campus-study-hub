@@ -14,6 +14,12 @@ def get_supabase_admin() -> Client:
     try:
         url, _, service_key = settings.require_supabase_admin()
     except RuntimeError as error:
+        logger.error(
+            "Supabase configuration is incomplete (url_present=%s, anon_key_present=%s, service_role_key_present=%s).",
+            bool(settings.supabase_url),
+            bool(settings.supabase_anon_key),
+            bool(settings.supabase_service_role_key),
+        )
         from fastapi import HTTPException
 
         raise HTTPException(status_code=503, detail=str(error)) from error
