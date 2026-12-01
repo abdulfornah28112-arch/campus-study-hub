@@ -111,6 +111,8 @@ img { display: block; max-width: 100%; }
 .nav { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 1px solid var(--border); }
 .nav-inner { display: flex; align-items: center; gap: 1.5rem; min-height: 68px; }
 .logo { display: inline-flex; align-items: center; gap: .55rem; color: var(--text); text-decoration: none !important; white-space: nowrap; }
+.logo img { display: block; width: 40px; height: 40px; flex: 0 0 auto; object-fit: contain; }
+[data-theme="dark"] .logo img { padding: 3px; border: 1px solid #dce2dc; border-radius: 50%; background: #f7f8f6; }
 .logo > span { display: grid; line-height: 1.05; }
 .logo strong { letter-spacing: .06em; font-size: 1rem; }
 .logo small { color: var(--muted); font-size: .62rem; letter-spacing: .17em; }

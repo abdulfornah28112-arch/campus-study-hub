@@ -100,6 +100,10 @@ create index if not exists materials_search_idx on public.materials using gin (
 create index if not exists bookmarks_user_created_idx on public.bookmarks(user_id, created_at desc);
 create index if not exists approvals_material_created_idx on public.material_approvals(material_id, created_at desc);
 
+drop function if exists public.consume_login_otp(uuid, uuid, text);
+drop function if exists public.resend_login_otp(uuid, uuid, text, timestamptz, timestamptz);
+drop table if exists public.auth_login_otps;
+
 create or replace function public.set_updated_at()
 returns trigger language plpgsql set search_path = public as $$
 begin

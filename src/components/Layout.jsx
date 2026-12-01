@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
-  Bookmark, BookOpen, Building2, FileQuestion, GraduationCap, LayoutDashboard,
+  Bookmark, BookOpen, Building2, FileQuestion, LayoutDashboard,
   LogOut, Menu, Settings, ShieldCheck, Upload, X,
 } from "lucide-react";
 import ThemeToggle from "./ThemeToggle.jsx";
@@ -10,7 +10,7 @@ import { useAuth } from "../auth/AuthContext.jsx";
 export function Logo({ to = "/" }) {
   return (
     <Link to={to} className="logo" aria-label="UniMak Study Hub home">
-      <GraduationCap size={24} aria-hidden="true" />
+      <img src="/images/unimak-crest.png" alt="" aria-hidden="true" />
       <span><strong>UNIMAK</strong><small>STUDY HUB</small></span>
     </Link>
   );

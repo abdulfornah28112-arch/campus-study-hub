@@ -111,3 +111,10 @@ def clear_auth_cookies(response: Response) -> None:
     }
     response.delete_cookie(ACCESS_COOKIE, httponly=True, **common)
     response.delete_cookie(REFRESH_COOKIE, httponly=True, **common)
+    for name in (
+        "studyhub_otp_verified",
+        "studyhub_pending_access",
+        "studyhub_pending_refresh",
+        "studyhub_login_challenge",
+    ):
+        response.delete_cookie(name, httponly=True, **common)

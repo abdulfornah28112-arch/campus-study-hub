@@ -9,10 +9,14 @@ from app.dependencies import current_profile, get_profile
 from app.schemas.auth import LoginRequest, PasswordChangeRequest, ProfileUpdateRequest, RegisterRequest
 from app.services.auth import (
     ACCESS_COOKIE,
-    REFRESH_COOKIE,
     auth_request,
     clear_auth_cookies,
     set_auth_cookies,
+)
+from app.services.login_rate_limit import (
+    check_login_rate_limit,
+    clear_login_attempts,
+    record_failed_login,
 )
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
@@ -76,17 +80,13 @@ async def register(payload: RegisterRequest, response: Response) -> dict[str, An
     if not user.get("id"):
         raise HTTPException(status_code=502, detail="Supabase did not return the registered user.")
     profile = _profile_after_auth(user["id"])
-    if result.get("access_token"):
-        set_auth_cookies(response, result["access_token"], result.get("refresh_token"))
-        status = "active"
-    else:
-        status = "pending"
-    return {"user": profile, "status": status}
+    return {"user": profile, "status": "active" if result.get("access_token") else "pending"}
 
 
 @router.post("/login")
-async def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
+async def login(payload: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
     identifier = payload.identifier.strip()
+    attempt_keys = check_login_rate_limit(request, identifier)
     email = identifier.lower() if "@" in identifier else identifier
     if "@" not in identifier:
         try:
@@ -99,6 +99,7 @@ async def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
                 .execute()
             )
             if not lookup.data:
+                record_failed_login(attempt_keys)
                 raise HTTPException(status_code=401, detail="Invalid email/student ID or password.", headers={"X-Error-Code": "INVALID_CREDENTIALS"})
             email = lookup.data["email"]
         except HTTPException:
@@ -125,6 +126,7 @@ async def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
             "invalid_grant",
             "invalid_login_credentials",
         }:
+            record_failed_login(attempt_keys)
             raise HTTPException(
                 status_code=401,
                 detail="Invalid email/student ID or password.",
@@ -132,10 +134,13 @@ async def login(payload: LoginRequest, response: Response) -> dict[str, Any]:
             ) from error
         raise
     if not result.get("access_token") or not result.get("user", {}).get("id"):
+        record_failed_login(attempt_keys)
         raise HTTPException(status_code=401, detail="Invalid email/student ID or password.", headers={"X-Error-Code": "INVALID_CREDENTIALS"})
+    clear_login_attempts(attempt_keys)
     profile = _profile_after_auth(result["user"]["id"])
     if profile["accountStatus"] == "SUSPENDED":
         raise HTTPException(status_code=403, detail="This account is suspended.", headers={"X-Error-Code": "ACCOUNT_NOT_ACTIVE"})
+    clear_auth_cookies(response)
     set_auth_cookies(response, result["access_token"], result.get("refresh_token"))
     return profile
 
