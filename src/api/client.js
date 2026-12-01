@@ -2,7 +2,7 @@ import axios from "axios";
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_URL ||
-  "http://localhost:8000"
+  (import.meta.env.PROD ? window.location.origin : "http://localhost:8000")
 ).replace(/\/+$/, "");
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
